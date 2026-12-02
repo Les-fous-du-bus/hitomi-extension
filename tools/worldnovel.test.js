@@ -1,21 +1,4 @@
-// Comportement de worldnovel face a un texte qui n'est pas dans la page servie.
-//
-// LE CONTEXTE, MESURE : le texte des chapitres de world-novel.fr ne voyage pas
-// dans la page. Le site le charge depuis Firestore (projet
-// `victorian-novel-house`), qui refuse toute lecture non signee, avec Firebase
-// App Check atteste par reCAPTCHA par-dessus. La session Firebase n'est PAS un
-// cookie : c'est un jeton du stockage du navigateur, envoye en en-tete par le
-// JavaScript du site. Ni Dio ni un fetch() depuis Dart ne peuvent le rejouer.
-//
-// D'ou le canal `fetchRendered` : on laisse le site travailler avec la session
-// de l'utilisateur, puis on lit le DOM obtenu.
-//
-// L'ORDRE COMPTE. `fetchRendered` occupe une instance de navigateur (environ 50
-// a 100 Mo, trois au maximum). On tente donc d'abord la page servie, qui ne
-// coute rien, et on ne paie le navigateur que si elle ne porte pas le texte.
-//
-// Lancer : node --test tools/worldnovel.test.js
-
+// Contrat de lecture des pages publiques de The Novel Keepers.
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
@@ -41,13 +24,10 @@ const DOM_AVEC_TEXTE =
   `${paragraphe(6)}</article></body></html>`;
 
 test('la page servie est essayee avant le navigateur', async (t) => {
-  // Si une session signee faisait apparaitre le texte dans la page servie,
-  // payer un navigateur serait du gaspillage.
-  const paquet = JSON.stringify({ content: phrase.repeat(20) });
   const { ext, appels } = chargerExtension(EXTENSION, {
-    'fetchv2:/lecture/': `<html><body><script>self.__next_f.push([1,${JSON.stringify(paquet)}])</script></body></html>`,
+    'fetchv2:/lecture/': DOM_AVEC_TEXTE,
   });
-
+  assert.equal(appels.length, 0);
   const html = await ext.parseChapter(ADRESSE);
 
   await t.test('le texte revient', () => {
@@ -96,37 +76,31 @@ test('un DOM sans chapitre ne devient pas un faux chapitre', async (t) => {
     'fetchRendered:/lecture/': domSynopsisSeul,
   });
 
-  const html = await ext.parseChapter(ADRESSE);
-
-  await t.test('le message d attente est rendu, pas le synopsis', () => {
-    assert.match(html, /connecte/i);
-  });
+  await assert.rejects(ext.parseChapter(ADRESSE), /indisponible/);
 });
 
-test('sans navigateur disponible, la raison reste lisible', async (t) => {
-  // Le harnais n'a pas de navigateur : le pont rend une erreur. C'est aussi ce
-  // qui arrive sur un appareil ou la session n'a pas pu s'ouvrir.
-  const { ext } = chargerExtension(EXTENSION, {
-    'fetchv2:/lecture/': PAGE_SANS_TEXTE,
-  });
+test('la demande de connexion est distinguée du contenu de lecture', async () => {
+  const page = '<main><p>Connectez-vous pour lire la suite.</p></main>';
+  const {ext, appels} = chargerExtension(EXTENSION, {'fetchv2:/lecture/':page});
+  await assert.rejects(ext.parseChapter(ADRESSE), /connexion/);
+  assert.equal(appels[0].url, ADRESSE.replace('world-novel.fr','novel-keepers.com'));
+  assert.equal(appels.length, 1);
+});
 
-  const html = await ext.parseChapter(ADRESSE);
+test('seuls les paragraphes du lecteur sont présentés dans un extrait', async () => {
+  const page = '<aside>Extrait en accès libre</aside><div id="article-body"><div>'+paragraphe(6)+'</div>'+paragraphe(6)+paragraphe(6)+'</div><footer>footer</footer>';
+  const {ext}=chargerExtension(EXTENSION,{'fetchv2:/lecture/':page});
+  const result=await ext.parseChapter(ADRESSE);
+  assert.match(result,/Extrait en accès libre/);
+  assert.match(result,/La lampe/);
+  assert.doesNotMatch(result,/footer/);
+});
 
-  await t.test('une page blanche n est jamais rendue', () => {
-    assert.ok(html.length > 100);
-  });
-
-  await t.test('le message dit qu il faut se connecter', () => {
-    assert.match(html, /connecte/i);
-  });
-
-  await t.test('le message indique ou le faire', () => {
-    // Sans cette indication, l'utilisateur sait qu'il manque un compte mais pas
-    // qu'il existe desormais une porte dans l'app.
-    assert.match(html, /source|application|app\b/i);
-  });
-
-  await t.test('le message dit ce qui marche sans compte', () => {
-    assert.match(html, /recherche|navigation|liste/i);
-  });
+test('les chapitres publics séparés par des sauts de ligne gardent leur texte', async () => {
+  const page='<main id="lecture-page-content"><div id="article-body" class="chapter-content"><h2>Chapitre 1</h2>'+phrase.repeat(3)+'<br><br><em>'+phrase.repeat(2)+'</em></div><footer>Menu</footer></main>';
+  const {ext,appels}=chargerExtension(EXTENSION,{'fetchv2:/lecture/':page});
+  const body=await ext.parseChapter(ADRESSE);
+  assert.match(body, /<p>La lampe/);
+  assert.doesNotMatch(body, /Menu|Chapitre 1/);
+  assert.equal(appels.length,1);
 });

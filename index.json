@@ -47,6 +47,21 @@
       "obsolescenceRisk": "medium",
       "note": "v2 : distingue les chapitres réservés aux abonnés des erreurs de lecture d’une page publique, y compris dans les anciens volumes.",
       "sha256": "1461e69fa5495d42f3d7cb90884a5431701088125de952e703ddf1dee995d498"
+    },
+    {
+      "id": "worldnovel",
+      "name": "World Novel",
+      "lang": "fr",
+      "space": "light_novel",
+      "version": 3,
+      "mature": false,
+      "cloudflare": true,
+      "jsUrl": "src/novel/worldnovel.js",
+      "iconUrl": "https://world-novel.fr/favicon.ico",
+      "status": "active",
+      "obsolescenceRisk": "medium",
+      "sha256": "2efaa891623ee8740c05085a47bcdb6247f19334d4f1f140b7409ce44809a6b2",
+      "note": "v3 : utilise The Novel Keepers, conserve les identifiants historiques et lit le texte public balisé en paragraphes ou en sauts de ligne."
     }
   ]
 }

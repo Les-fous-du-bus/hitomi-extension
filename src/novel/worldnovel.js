@@ -1,64 +1,17 @@
 /**
- * World Novel (Victorian Novel House) — Extension Hitomi Reader (Light Novel)
- * Source : https://world-novel.fr
- * Methode : lecture du flux de donnees embarque par le site (Next.js App Router)
- * Langue : fr
- * Cloudflare : OUI (defi gere, resolu par le navigateur embarque de l'app)
- * Mature : NON
- *
- * ── CE QUI A ETE MESURE LE 2026-09-05 ───────────────────────────────────────
- *
- * Le site est protege par un defi Cloudflare de type "managed" : en HTTP natif,
- * TOUS les chemins rendent 403 avec l'en-tete `cf-mitigated: challenge` — y
- * compris robots.txt et sitemap.xml. Ce n'est pas un blocage pour l'app :
- * CloudflareBypassService reconnait le defi et le resout dans un navigateur
- * sans fenetre, puis WebViewHttpProxy execute le fetch DANS ce navigateur pour
- * garder la meme empreinte TLS. Quatre extensions du catalogue vivent deja
- * ainsi. Mesure faite avec un vrai Chrome pilote : le defi tombe seul en
- * quelques secondes et le site rend "Accueil - Victorian Novel House".
- *
- * Le site est une application Next.js App Router. Ses donnees voyagent dans des
- * appels `self.__next_f.push([1,"..."])` a l'interieur de la page servie. C'est
- * la seule prise stable : les classes CSS sont hachees par le compilateur
- * (EvuDXc-XTcLQv, jhLoNs-lLxYkP...) et changent a chaque compilation du site.
- * Aucun selecteur ne doit s'y ancrer.
- *
- * ── LA LIMITE, MESUREE ET NON CONTOURNEE ────────────────────────────────────
- *
- * Le TEXTE des chapitres n'est PAS dans la page servie. La page de lecture ne
- * porte que 9 513 caracteres de donnees, dont le plus gros champ texte fait
- * 221 caracteres — un libelle, pas un chapitre. L'observation du reseau montre
- * d'ou il vient : Firestore, projet `victorian-novel-house`, appele en direct
- * par le navigateur (firestore.googleapis.com, hors Cloudflare).
- *
- * Cette base est FERMEE : une lecture anonyme avec la seule cle publique rend
- * 403 "Missing or insufficient permissions" sur toutes les collections
- * essayees. Le site ajoute par-dessus Firebase App Check, atteste par reCAPTCHA
- * (en-tete `x-firebase-appcheck` observe sur chaque appel). Autrement dit : le
- * texte demande une session signee, et il n'existe aucune porte laissee
- * ouverte. Le compte est gratuit — c'est donc la session de l'utilisateur qui
- * doit porter la lecture, pas un detournement.
- *
- * `parseChapter` en tient compte honnetement : il TENTE l'extraction (si une
- * session signee fait apparaitre le texte dans la page, elle marchera sans
- * modification), et a defaut explique en clair pourquoi la page est vide, au
- * lieu de rendre un chapitre blanc.
- *
- * ── ETENDUE ────────────────────────────────────────────────────────────────
- *
- * Le catalogue tient sur /home : 14 oeuvres avec leurs metadonnees completes.
- * Il n'existe pas d'index /oeuvres ni de route de recherche (/recherche,
- * /search et /oeuvres rendent 404), d'ou la recherche par filtrage local.
- * /classement est charge depuis Firestore et arrive vide cote serveur : il
- * n'est pas utilise. La fiche d'une oeuvre, elle, porte la liste COMPLETE de
- * ses chapitres (375 mesures sur the-mech-touch) — pas de pagination a
- * contourner.
- *
- * @author @khun — Extension Strategist
- * @version 1.0.0
+ * World Novel — The Novel Keepers (FR).
+ * The catalogue and work metadata come from the public site. Chapter text
+ * comes from its reader, using the visible article or its rendered version.
  */
-
-var BASE_URL = "https://world-novel.fr";
+var BASE_URL = "https://novel-keepers.com";
+// Existing libraries and offline chapters use this URL as their identifier.
+var LIBRARY_URL = "https://world-novel.fr";
+function networkUrl(url) {
+  if (url.indexOf(LIBRARY_URL + "/") === 0) return BASE_URL + url.slice(LIBRARY_URL.length);
+  if (url.indexOf(BASE_URL + "/") === 0) return url;
+  if (url.charAt(0) === "/" && url.charAt(1) !== "/") return BASE_URL + url;
+  throw new Error("World Novel : adresse de lecture inconnue.");
+}
 
 // Nombre de paragraphes en dessous duquel un DOM ne porte pas un chapitre.
 // Trois suffit a ecarter un synopsis sans recaler un chapitre tres court.
@@ -167,7 +120,7 @@ function splitGenres(genre) {
 }
 
 function novelUrl(id) {
-  return BASE_URL + "/oeuvres/" + id;
+  return LIBRARY_URL + "/oeuvres/" + id;
 }
 
 function toNovel(work) {
@@ -188,14 +141,13 @@ function toNovel(work) {
 }
 
 /**
- * Les oeuvres du catalogue, lues depuis /home.
+ * Les œuvres du catalogue, lues depuis l’accueil officiel.
  *
  * Une oeuvre se reconnait a la cle `auteur` : c'est la seule presente sur les
- * fiches et absente du decor de la page. Mesure : 14 objets sur /home, autant
- * que d'oeuvres affichees.
+ * fiches et absente du décor de la page.
  */
 async function fetchCatalogue() {
-  var html = await fetchv2(BASE_URL + "/home", { headers: HEADERS });
+  var html = await fetchv2(BASE_URL + "/", { headers: HEADERS });
   var payload = nextPayload(html);
   var works = objectsWithKey(payload, "auteur");
   var out = [];
@@ -207,6 +159,7 @@ async function fetchCatalogue() {
     seen[w.id] = true;
     out.push(w);
   }
+  if (!out.length) throw new Error("World Novel : le catalogue de The Novel Keepers n’a pas pu être lu.");
   return out;
 }
 
@@ -266,6 +219,45 @@ function paragraphesDuDom(dom) {
   return gardes.join("\n");
 }
 
+function publicChapter(html) {
+  var visible = String(html || "").replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, "");
+  var text = texteNu(visible);
+  if (/<title>\s*Just a moment|Performing security verification|Vérifiez que vous êtes humain/i.test(visible))
+    throw new Error("World Novel : vérification demandée par The Novel Keepers.");
+
+  var notice = /extrait en accès libre|connectez[ -]vous pour (?:lire|continuer|accéder)|se connecter pour lire/i;
+  var marker = /<div\b[^>]*\bid=["']article-body["'][^>]*>/i.exec(visible);
+  var content = "";
+  if (marker) {
+    var start = marker.index + marker[0].length;
+    var tags = /<div\b[^>]*>|<\/div\s*>/gi;
+    tags.lastIndex = start;
+    var depth = 1, match;
+    while ((match = tags.exec(visible)) !== null) {
+      depth += match[0].charAt(1) === "/" ? -1 : 1;
+      if (!depth) { content = visible.slice(start, match.index); break; }
+    }
+  } else {
+    var legacy = visible.match(/<article\b[^>]*>([\s\S]*?)<\/article>/i);
+    if (legacy) content = legacy[1];
+  }
+  // The official reader also uses bare text separated by <br> pairs.
+  var paragraphs = paragraphesDuDom(content);
+  if (!paragraphs && marker && /<br\s*\/?\s*>/i.test(content)) {
+    var lines = content.replace(/<h[1-6]\b[^>]*>[\s\S]*?<\/h[1-6]>/gi, "").split(/<br\s*\/?\s*>/i);
+    var body = lines.map(function(line){return line.replace(/<[^>]*>/g,"").trim();}).filter(Boolean);
+    if (body.length >= 2 && body.join(" ").length >= 100) {
+      paragraphs = body.map(function(line){return "<p>" + line + "</p>";}).join("\n");
+    }
+  }
+  if (paragraphs && !notice.test(texteNu(content))) {
+    return (notice.test(text) ? "<p><strong>Extrait en accès libre</strong></p>" : "") + paragraphs;
+  }
+  if (notice.test(text))
+    throw new Error("World Novel : le site propose un extrait ou demande une connexion pour ce chapitre.");
+  return "";
+}
+
 class DefaultExtension extends LNProvider {
   get id() { return "worldnovel"; }
   get name() { return "World Novel"; }
@@ -277,65 +269,51 @@ class DefaultExtension extends LNProvider {
   get hasCloudflare() { return true; }
 
   async popularNovels(page) {
-    try {
-      if (page > 1) return { list: [], hasNextPage: false };
-      var works = await fetchCatalogue();
-      // POURQUOI trier ici et ne pas lire /classement : la page de classement
-      // est remplie depuis Firestore cote navigateur et arrive VIDE dans le
-      // HTML servi (mesure du 2026-09-05 : 9 507 caracteres de donnees, zero
-      // oeuvre). La note portee par chaque fiche donne le meme ordre sans
-      // dependre d'un appel que l'extension ne peut pas faire.
-      works.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
-      var list = [];
-      for (var i = 0; i < works.length; i++) list.push(toNovel(works[i]));
-      return { list: list, hasNextPage: false };
-    } catch (e) {
-      return { list: [], hasNextPage: false };
-    }
+    if (page > 1) return { list: [], hasNextPage: false };
+    var works = await fetchCatalogue();
+    // POURQUOI trier ici et ne pas lire /classement : la page de classement
+    // est remplie depuis Firestore cote navigateur et arrive VIDE dans le
+    // HTML servi (mesure du 2026-09-05 : 9 507 caracteres de donnees, zero
+    // oeuvre). La note portee par chaque fiche donne le meme ordre sans
+    // dependre d'un appel que l'extension ne peut pas faire.
+    works.sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); });
+    var list = [];
+    for (var i = 0; i < works.length; i++) list.push(toNovel(works[i]));
+    return { list: list, hasNextPage: false };
   }
 
   async latestNovels(page) {
-    try {
-      if (page > 1) return { list: [], hasNextPage: false };
-      var works = await fetchCatalogue();
-      works.sort(function (a, b) { return (b.dateMaj || 0) - (a.dateMaj || 0); });
-      var list = [];
-      for (var i = 0; i < works.length; i++) list.push(toNovel(works[i]));
-      return { list: list, hasNextPage: false };
-    } catch (e) {
-      return { list: [], hasNextPage: false };
-    }
+    if (page > 1) return { list: [], hasNextPage: false };
+    var works = await fetchCatalogue();
+    works.sort(function (a, b) { return (b.dateMaj || 0) - (a.dateMaj || 0); });
+    var list = [];
+    for (var i = 0; i < works.length; i++) list.push(toNovel(works[i]));
+    return { list: list, hasNextPage: false };
   }
 
   async searchNovels(searchTerm, page) {
-    try {
-      if (page > 1) return { list: [], hasNextPage: false };
-      // Filtrage local : le site n'a pas de route de recherche. /recherche,
-      // /search et /oeuvres rendent tous 404 (mesure du 2026-09-05). Sur un
-      // catalogue de 14 oeuvres, filtrer la seule page /home couvre tout.
-      var works = await fetchCatalogue();
-      var q = normalize(searchTerm || "");
-      if (!q) {
-        var all = [];
-        for (var k = 0; k < works.length; k++) all.push(toNovel(works[k]));
-        return { list: all, hasNextPage: false };
-      }
-      var list = [];
-      for (var i = 0; i < works.length; i++) {
-        var w = works[i];
-        var haystack = normalize(
-          [w.title, w.auteur, w.genre, (w.tags || []).join(" ")].join(" ")
-        );
-        if (haystack.indexOf(q) !== -1) list.push(toNovel(w));
-      }
-      return { list: list, hasNextPage: false };
-    } catch (e) {
-      return { list: [], hasNextPage: false };
+    if (page > 1) return { list: [], hasNextPage: false };
+    // La recherche porte sur les œuvres du catalogue chargé.
+    var works = await fetchCatalogue();
+    var q = normalize(searchTerm || "");
+    if (!q) {
+      var all = [];
+      for (var k = 0; k < works.length; k++) all.push(toNovel(works[k]));
+      return { list: all, hasNextPage: false };
     }
+    var list = [];
+    for (var i = 0; i < works.length; i++) {
+      var w = works[i];
+      var haystack = normalize(
+        [w.title, w.auteur, w.genre, (w.tags || []).join(" ")].join(" ")
+      );
+      if (haystack.indexOf(q) !== -1) list.push(toNovel(w));
+    }
+    return { list: list, hasNextPage: false };
   }
 
   async parseNovelAndChapters(url) {
-    var fullUrl = url.indexOf("http") === 0 ? url : BASE_URL + url;
+    var fullUrl = networkUrl(url);
     var slug = fullUrl.replace(/^.*\/oeuvres\//, "").replace(/[/?#].*$/, "");
 
     var html = await fetchv2(fullUrl, { headers: HEADERS });
@@ -363,7 +341,7 @@ class DefaultExtension extends LNProvider {
         if (!ch || !ch.id) continue;
         var volId = ch.volumeId || vol.volumeId || "Chapitres";
         var chapUrl =
-          BASE_URL +
+          LIBRARY_URL +
           "/lecture/" + slug +
           "/volumes/" + encodeURIComponent(volId) +
           "/chapitres/" + encodeURIComponent(ch.id);
@@ -396,7 +374,7 @@ class DefaultExtension extends LNProvider {
 
     return {
       title: meta ? meta.title || slug : slug,
-      url: fullUrl,
+      url: novelUrl(slug),
       cover: meta ? meta.image || "" : "",
       author: meta ? meta.auteur || "" : "",
       // POURQUOI accepter deux noms : l'accueil sert le synopsis sous `desc`,
@@ -413,77 +391,14 @@ class DefaultExtension extends LNProvider {
   }
 
   async parseChapter(url) {
-    try {
-      var fullUrl = url.indexOf("http") === 0 ? url : BASE_URL + url;
-      var html = await fetchv2(fullUrl, { headers: HEADERS });
-      var payload = nextPayload(html);
-
-      // On TENTE l'extraction avant de conclure : si une session signee fait
-      // apparaitre le texte dans la page servie, cette extension le lira sans
-      // modification.
-      //
-      // POURQUOI ancrer sur des cles precises et NON prendre la plus longue
-      // chaine de la page : le test contre captures a montre le piege en
-      // grandeur nature. Sur une page ou le chapitre est absent, "la plus
-      // longue chaine" tombe sur le SYNOPSIS de l'oeuvre et le presente comme
-      // un chapitre. Un texte faux affiche comme vrai est pire qu'un message
-      // d'attente : c'est la lecon des six extensions LN reparees le
-      // 2026-09-04, ou un widget de notation passait pour du contenu.
-      var best = "";
-      var keys = ["content", "contenu", "text", "texte", "chapterContent", "html"];
-      for (var k = 0; k < keys.length; k++) {
-        var re = new RegExp('"' + keys[k] + '"\\s*:\\s*"((?:[^"\\\\]|\\\\.){600,}?)"', "g");
-        var m;
-        while ((m = re.exec(payload)) !== null) {
-          var candidate;
-          try {
-            candidate = JSON.parse('"' + m[1] + '"');
-          } catch (e) {
-            continue;
-          }
-          if (candidate.length > best.length) best = candidate;
-        }
-      }
-      if (best.length >= 600) {
-        return best.charAt(0) === "<" ? best : "<p>" + best + "</p>";
-      }
-
-      // La page servie ne porte pas le texte : on paie le navigateur.
-      //
-      // POURQUOI seulement maintenant : `fetchRendered` occupe une instance de
-      // navigateur (environ 50 a 100 Mo, trois au maximum). La page servie ne
-      // coute rien, et si une session signee y faisait un jour apparaitre le
-      // texte, cette extension le lirait sans ouvrir de navigateur.
-      //
-      // Ce que ce chemin apporte, et que rien d'autre ne peut apporter : le
-      // texte vient de Firestore, appele par le JavaScript du site avec un jeton
-      // de session Firebase. Ce jeton vit dans le stockage du navigateur et part
-      // en en-tete ; aucun cookie ne le porte, donc ni fetchv2 ni Dio ne peuvent
-      // le rejouer. Il faut laisser le site faire l'appel lui-meme.
-      var rendu = "";
-      try {
-        rendu = await fetchRendered(fullUrl, { minVisibleText: 600 });
-      } catch (_) {
-        rendu = "";
-      }
-
-      var duRendu = paragraphesDuDom(rendu);
-      if (duRendu) return duRendu;
-
-      return (
-        "<p><strong>Ce chapitre demande d'etre connecte.</strong></p>" +
-        "<p>Le texte de World Novel n'est pas dans la page : le site le charge " +
-        "depuis sa base Firebase, qui refuse toute lecture non authentifiee " +
-        "(erreur 403, permissions insuffisantes). Le compte est gratuit sur " +
-        "world-novel.fr.</p>" +
-        "<p>Dans la liste des sources de l'application, le bouton de connexion " +
-        "ouvre le site : une fois connecte, la lecture suit la session.</p>" +
-        "<p>La navigation, la recherche et la liste des chapitres, elles, " +
-        "fonctionnent sans compte.</p>"
-      );
-    } catch (e) {
-      return "<p>Erreur de chargement</p>";
-    }
+    var fullUrl = networkUrl(url);
+    var html = await fetchv2(fullUrl, {headers: HEADERS});
+    var article = publicChapter(html);
+    if (article) return article;
+    var rendered = await fetchRendered(fullUrl, {minVisibleText:600});
+    article = publicChapter(rendered);
+    if (!article) throw new Error("World Novel : texte du chapitre indisponible sur The Novel Keepers.");
+    return article;
   }
 
   getFilterList() {
