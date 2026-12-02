@@ -62,6 +62,21 @@
       "obsolescenceRisk": "medium",
       "sha256": "2efaa891623ee8740c05085a47bcdb6247f19334d4f1f140b7409ce44809a6b2",
       "note": "v3 : utilise The Novel Keepers, conserve les identifiants historiques et lit le texte public balisé en paragraphes ou en sauts de ligne."
+    },
+    {
+      "id": "manga_scantrad",
+      "name": "MangaScantrad",
+      "lang": "fr",
+      "space": "manga",
+      "version": 4,
+      "mature": false,
+      "cloudflare": true,
+      "jsUrl": "src/manga/manga_scantrad.js",
+      "iconUrl": "https://manga-scantrad.io/favicon.ico",
+      "status": "active",
+      "obsolescenceRisk": "high",
+      "sha256": "eaacded415e46d6a9c4984b165c9673f321a2d54ebf5388c3a4979a1c53533fc",
+      "note": "Catalogue Madara, sommaires chargés par POST, numéros et planches du lecteur."
     }
   ]
 }

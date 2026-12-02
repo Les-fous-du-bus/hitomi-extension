@@ -38,7 +38,7 @@ class DefaultExtension extends MProvider {
 
   async getPopular(page) {
     try {
-      var url = BASE_URL + "/page/" + page + "/?s=&post_type=wp-manga&m_orderby=trending";
+      var url = BASE_URL + "/manga/" + (page > 1 ? "page/" + page + "/" : "") + "?m_orderby=trending";
       var res = await fetchv2(url, {});
       return this._parseMadaraList(res);
     } catch (e) {
@@ -48,7 +48,7 @@ class DefaultExtension extends MProvider {
 
   async getLatestUpdates(page) {
     try {
-      var url = BASE_URL + "/page/" + page + "/?s=&post_type=wp-manga&m_orderby=latest";
+      var url = BASE_URL + "/manga/" + (page > 1 ? "page/" + page + "/" : "") + "?m_orderby=latest";
       var res = await fetchv2(url, {});
       return this._parseMadaraList(res);
     } catch (e) {
@@ -138,26 +138,19 @@ class DefaultExtension extends MProvider {
       var fullUrl = url.startsWith("http") ? url : BASE_URL + url;
       var res = await fetchv2(fullUrl, {});
 
-      var chapterHtml = "";
-
-      if (!chapterHtml || chapterHtml.indexOf("wp-manga-chapter") === -1) {
-        try {
-          var trailingUrl = fullUrl.endsWith("/") ? fullUrl : fullUrl + "/";
-          var newRes = await fetchv2(trailingUrl + "ajax/chapters/", { "Referer": fullUrl });
-          if (newRes && newRes.indexOf("wp-manga-chapter") !== -1) {
-            chapterHtml = newRes;
-          }
-        } catch (e) {
-          chapterHtml = res;
-        }
-      }
-
-      if (!chapterHtml || chapterHtml.indexOf("wp-manga-chapter") === -1) {
-        chapterHtml = res;
+      var chapterHtml = res;
+      var rowPattern = /<li\b[^>]*\sclass="[^"]*\bwp-manga-chapter\b[^"]*"[^>]*>[\s\S]*?<\/li>/gi;
+      var chapterMatches = chapterHtml.match(rowPattern);
+      if (!chapterMatches) {
+        var trailingUrl = fullUrl.endsWith("/") ? fullUrl : fullUrl + "/";
+        chapterHtml = await fetchv2(trailingUrl + "ajax/chapters/", {
+          method: "POST",
+          headers: {Referer: fullUrl, "X-Requested-With": "XMLHttpRequest"}
+        });
+        chapterMatches = chapterHtml.match(rowPattern);
       }
 
       var chapters = [];
-      var chapterMatches = chapterHtml.match(/<li class="wp-manga-chapter[^"]*"[^>]*>[^]*?<\/li>/gs);
       if (!chapterMatches) return [];
 
       var total = chapterMatches.length;
@@ -180,8 +173,8 @@ class DefaultExtension extends MProvider {
         }
 
         var chapNum = total - i;
-        var numMatch = chapTitle.match(/(\d+(?:\.\d+)?)/);
-        if (numMatch) chapNum = parseFloat(numMatch[1]);
+        var numMatch = chapTitle.match(/(?:chapitre|chapter|ch\.)\s*(\d+(?:[.,]\d+)?)/i) || chapTitle.match(/(\d+(?:[.,]\d+)?)/);
+        if (numMatch) chapNum = parseFloat(numMatch[1].replace(",", "."));
 
         chapters.push({
           title: chapTitle || "Chapitre " + chapNum,
@@ -194,7 +187,7 @@ class DefaultExtension extends MProvider {
       chapters.reverse();
       return chapters;
     } catch (e) {
-      return [];
+      throw e;
     }
   }
 
@@ -203,34 +196,40 @@ class DefaultExtension extends MProvider {
       var fullUrl = url.startsWith("http") ? url : BASE_URL + url;
       var res = await fetchv2(fullUrl, {});
 
-      var pages = [];
-      var imgMatches = res.match(/<img[^>]*(?:data-src|src)\s*=\s*"([^"]+)"[^>]*class="[^"]*wp-manga-chapter-img[^"]*"/gs);
-      if (!imgMatches) {
-        var readingContent = res.match(/<div class="reading-content"[^>]*>(.*?)<\/div>\s*<\/div>/s);
-        if (readingContent) {
-          imgMatches = readingContent[1].match(/<img[^>]*(?:data-src|data-lazy-src|src)\s*=\s*"([^"]+)"/gs);
-        }
+      var pages = [], seen = new Set();
+      var tags = res.match(/<img\b[^>]*>/gi) || [];
+      var marked = tags.filter(function(tag) { return /\sclass=["'][^"']*\bwp-manga-chapter-img\b/i.test(tag); });
+      if (!marked.length) {
+        var breaks = res.match(/<div\b[^>]*class=["'][^"']*\bpage-break\b[^"']*["'][^>]*>\s*(?:<p[^>]*>\s*)?<img\b[^>]*>/gi) || [];
+        marked = breaks.map(function(block) { return block.slice(block.toLowerCase().indexOf("<img")); });
       }
-      if (!imgMatches) {
-        imgMatches = res.match(/<div class="page-break[^"]*"[^>]*>[^]*?<img[^>]*(?:data-src|src)="([^"]+)"/gs);
-      }
-
-      if (imgMatches) {
-        for (var i = 0; i < imgMatches.length; i++) {
-          var srcMatch = imgMatches[i].match(/(?:data-src|data-lazy-src|src)\s*=\s*"(https?[^"]+)"/);
-          if (srcMatch) {
-            pages.push({
-              index: i,
-              imageUrl: srcMatch[1].trim(),
-              headers: { "Referer": BASE_URL },
-            });
+      if (!marked.length) {
+        var reading = res.match(/<div\b[^>]*class=["'][^"']*\breading-content\b[^"']*["'][^>]*>/i);
+        if (reading) {
+          var depth = 1;
+          var elements = /<div\b[^>]*>|<\/div\s*>|<img\b[^>]*>/gi;
+          elements.lastIndex = reading.index + reading[0].length;
+          var element;
+          while (depth && (element = elements.exec(res))) {
+            if (/^<img/i.test(element[0])) marked.push(element[0]);
+            else depth += /^<\//.test(element[0]) ? -1 : 1;
           }
         }
       }
-
+      for (var tag of marked) {
+        var urlMatch = tag.match(/\sdata-(?:lazy-)?src\s*=\s*["']\s*((?:https?:\/\/|\/)[^"']+)["']/i) ||
+                       tag.match(/\ssrc\s*=\s*["']\s*((?:https?:\/\/|\/)[^"']+)["']/i);
+        if (!urlMatch) continue;
+        var image = decodeHtml(urlMatch[1].trim());
+        if (image.startsWith("//")) image = "https:" + image;
+        else if (image.startsWith("/")) image = BASE_URL + image;
+        if (seen.has(image)) continue;
+        seen.add(image);
+        pages.push({index: pages.length, imageUrl: image, headers: {Referer: BASE_URL}});
+      }
       return pages;
     } catch (e) {
-      return [];
+      throw e;
     }
   }
 
@@ -252,24 +251,16 @@ class DefaultExtension extends MProvider {
   }
 
   _parseMadaraList(html) {
-    // fetchv2 retourne aussi le HTML des reponses 403 : un interstitiel
-    // n'est pas un catalogue vide et doit etre explique a l'utilisateur.
-    if (/\/cdn-cgi\/challenge-platform\/|cf-chl-|<title>\s*(?:just a moment|attention required)/i.test(html || '')) {
-      throw new Error("MangaScantrad : acces bloque par la verification du site ; ouvre la source dans le navigateur et reessaie.");
-    }
     var list = [];
 
-    var itemMatches = html.match(/<div class="(?:page-item-detail|c-tabs-item__content)"[^>]*>(.*?)<\/div>\s*<\/div>\s*<\/div>/gs);
-    if (!itemMatches) {
-      itemMatches = html.match(/<div class="(?:page-item-detail|c-tabs-item__content)"[^>]*>[^]*?(?=<div class="(?:page-item-detail|c-tabs-item__content)"|$)/g);
-    }
+    var itemMatches = html.split(/<div\b[^>]*\sclass=["'][^"']*\b(?:page-item-detail|c-tabs-item__content)\b[^"']*["'][^>]*>/gi).slice(1);
 
     if (itemMatches) {
       for (var i = 0; i < itemMatches.length; i++) {
         var item = itemMatches[i];
 
         var nameMatch = item.match(/<(?:h3|h4|h5)[^>]*class="[^"]*post-title[^"]*"[^>]*>[^]*?<a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/s) ||
-                        item.match(/class="post-title"[^>]*>[^]*?<a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/s);
+                        item.match(/class="[^"]*\bpost-title\b[^"]*"[^>]*>[^]*?<a[^>]*href="([^"]+)"[^>]*>(.*?)<\/a>/s);
         if (!nameMatch) continue;
 
         var mangaUrl = nameMatch[1];
@@ -289,6 +280,11 @@ class DefaultExtension extends MProvider {
       }
     }
 
+    // fetchv2 retourne aussi le HTML des reponses 403 : un interstitiel
+    // n'est pas un catalogue vide et doit etre explique a l'utilisateur.
+    if (!list.length && /\/cdn-cgi\/challenge-platform\/|cf-chl-|<title>\s*(?:just a moment|attention required)/i.test(html || '')) {
+      throw new Error("MangaScantrad : acces bloque par la verification du site ; ouvre la source dans le navigateur et reessaie.");
+    }
     var hasNextPage = list.length >= 10;
     return { list: list, hasNextPage: hasNextPage };
   }
