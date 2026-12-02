@@ -235,6 +235,30 @@ function extractChapters(html) {
   return chapters;
 }
 
+// The public reader's chapter selector includes the real slugs and interludes.
+function parseChapterSelector(html, novelUrl) {
+  var select = html.match(/<select\b[^>]*\bclass=["'][^"']*\bchapter_jump\b[^"']*["'][^>]*>([\s\S]*?)<\/select>/i);
+  if (!select) return [];
+  var workPath = novelUrl.replace(/^https:\/\/novelfull\.com/, "").split("?")[0].replace(/\.html$/, "") + "/";
+  var option = /<option\b[^>]*\bvalue=["']([^"']+)["'][^>]*>([\s\S]*?)<\/option>/gi;
+  var chapters = [], seen = new Set(), match;
+  while ((match = option.exec(select[1])) !== null) {
+    var path = decodeHtml(match[1]);
+    if (path.indexOf(workPath) !== 0 || !/^\/[\w.-]+\/[\w.%~-]+\.html$/.test(path) || seen.has(path)) continue;
+    var name = decodeHtml(stripHtml(match[2]));
+    if (!name) continue;
+    var number = name.match(/chapter\s*([\d.]+)/i) || name.match(/([\d.]+)/);
+    chapters.push({name: name, url: BASE_URL + path, chapterNumber: number ? parseFloat(number[1]) : chapters.length + 1});
+    seen.add(path);
+  }
+  // Bonus chapters can restart at 1. Hitomi sorts by chapterNumber, so in
+  // this case use the selector order and keep the original numbers in name.
+  if (chapters.some(function (ch, i) { return i > 0 && ch.chapterNumber <= chapters[i - 1].chapterNumber; })) {
+    chapters.forEach(function (ch, i) { ch.chapterNumber = i + 1; });
+  }
+  return chapters;
+}
+
 class DefaultExtension extends LNProvider {
   get id() {
     return "novelfull";
@@ -358,6 +382,22 @@ class DefaultExtension extends LNProvider {
     );
     if (lastPageMatch) {
       var totalPages = parseInt(lastPageMatch[2]);
+      var novelId = html.match(/\bdata-novel-id=["'](\d+)["']/i);
+      var hasSelector = /\bajaxChapterOptionUrl\s*=\s*["']\/ajax-chapter-option["']/.test(html);
+      if (chapters.length && novelId && hasSelector && totalPages > 50) {
+        var selector = await fetchv2(BASE_URL + "/ajax-chapter-option?novelId=" + novelId[1], { headers: HEADERS });
+        var options = parseChapterSelector(selector, novelUrl);
+        if (options.length) {
+          var lastHtml = await fetchv2(novelUrl.split("?")[0] + "?page=" + totalPages + "&per-page=50", { headers: HEADERS });
+          var last = extractChapters(lastHtml);
+          var urls = new Set(options.map(function (ch) { return ch.url; }));
+          var expected = (totalPages - 1) * chapters.length + last.length;
+          if (last.length && options.length === expected && chapters.concat(last).every(function (ch) { return urls.has(ch.url); })) {
+            chapters = options;
+            totalPages = 1;
+          }
+        }
+      }
       // A limit must never be mistaken for the complete chapter list.
       if (totalPages > 50) throw new Error("NovelFull : sommaire de plus de 50 pages indisponible en entier.");
       var maxPages = totalPages;

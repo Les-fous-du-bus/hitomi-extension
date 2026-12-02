@@ -34,3 +34,9 @@ test('reader takes the real article and rejects paywall/challenge/empty template
   const missing=chargerExtension(file,{[u]:'<html><p>Subscribe to Patreon</p></html>'}).ext;
   await assert.rejects(missing.parseChapter(u),/indisponible/);
 });
+
+test('un chapitre ancien réservé est reconnu à la lecture', async () => {
+  const url = 'https://wanderinginn.com/2017/03/03/rw1-01/';
+  const {ext} = chargerExtension(file, {[url]: '<div class="patreon-protected-post">Patreon Exclusive</div>'});
+  await assert.rejects(ext.parseChapter(url), /réservé aux abonnés/);
+});

@@ -43,3 +43,20 @@ test("NovelFull refuse une page vide au lieu de renvoyer un sommaire incomplet",
  await assert.rejects(ext.parseNovelAndChapters("https://novelfull.com/short.html"),/page du sommaire vide/);
 });
 
+test("le sélecteur public réunit les chapitres, dont les interludes, avec contrôle de la dernière page", async () => {
+ const info=detail("one",1,51)+'<div data-novel-id="15"></div><script>var ajaxChapterOptionUrl = "/ajax-chapter-option";</script>';
+ const numbers=Array.from({length:51},(_,i)=>i+1);
+ const options=numbers.map(n=>'<option value="/one/chapter-'+n+'.html">'+(n===50?'After Story 1':'Chapter '+n)+'</option>').join('');
+ const {ext,appels}=chargerExtension(source,{"/one.html?page=51":detail("one",51,0),"/one.html":info,"/ajax-chapter-option?novelId=15":'<select class="chapter_jump">'+options+'<option value="/other/chapter-1.html">Chapter 1</option></select>'});
+ const res=await ext.parseNovelAndChapters("https://novelfull.com/one.html");
+ assert.deepEqual(Array.from(res.chapters,c=>c.chapterNumber),numbers);
+ assert.equal(res.chapters[1].name,'Chapter 2');
+ assert.equal(res.chapters[49].name,'After Story 1');
+ assert.equal(appels.length,3);
+});
+
+test("un sélecteur incomplet ne remplace pas un sommaire de 51 pages", async () => {
+ const info=detail("one",1,51)+'<div data-novel-id="15"></div><script>var ajaxChapterOptionUrl = "/ajax-chapter-option";</script>';
+ const {ext}=chargerExtension(source,{"/one.html?page=51":detail("one",51,0),"/one.html":info,"/ajax-chapter-option?novelId=15":'<select class="chapter_jump"><option value="/one/chapter-1.html">Chapter 1</option></select>'});
+ await assert.rejects(ext.parseNovelAndChapters("https://novelfull.com/one.html"),/plus de 50 pages/);
+});

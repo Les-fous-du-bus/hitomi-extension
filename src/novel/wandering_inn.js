@@ -18,6 +18,9 @@ function twiChapters(html) {
   if(!chapters.length)throw new Error('The Wandering Inn : sommaire indisponible.');
   return chapters.reverse();
 }
+function twiLocked(html) {
+  return /class=["'][^"']*\bpatreon-protected-post\b|name=["']post_password["']/i.test(html);
+}
 function twiCover(html){const m=html.match(/<meta\b[^>]*property=["']og:image["'][^>]*content=["']([^"']+)/i);return m?m[1]:'';}
 class DefaultExtension extends LNProvider {
   get id(){return 'wandering_inn';} get name(){return 'The Wandering Inn';}
@@ -40,7 +43,7 @@ class DefaultExtension extends LNProvider {
     // only the newest run of chapters until the first public article is found.
     for(let i=0;i<Math.min(5,chapters.length);i++){
       const page=await fetchv2(chapters[i].url,{});
-      if(/class=["'][^"']*patreon-protected-post\b|name=["']post_password["']/i.test(page))chapters[i].name='[Locked] '+chapters[i].name;
+      if(twiLocked(page))chapters[i].name='[Locked] '+chapters[i].name;
       else break;
     }
     return {title:'The Wandering Inn',url:TOC_URL,cover:twiCover(html),author:'pirateaba',
@@ -50,8 +53,9 @@ class DefaultExtension extends LNProvider {
   async parseChapter(url){
     if(!/^https:\/\/wanderinginn\.com\/\d{4}\/\d{2}\/\d{2}\//.test(url))throw new Error('The Wandering Inn : chapitre invalide.');
     const html=await fetchv2(url,{});
+    if(twiLocked(html))throw new Error('The Wandering Inn : ce chapitre est réservé aux abonnés sur le site de l’auteur.');
     const article=html.match(/<article\b[^>]*class=["'][^"']*\btwi-article\b[^"']*["'][^>]*>([\s\S]*?)<\/article>/i);
-    if(!article)throw new Error('The Wandering Inn : texte indisponible ou accès réservé (Patreon).');
+    if(!article)throw new Error('The Wandering Inn : texte du chapitre indisponible.');
     const body=article[1].replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi,'')
       .replace(/<p\b[^>]*>\s*<a\b[^>]*>[\s\S]*?(?:Next Chapter|Previous Chapter|Table of Contents)[\s\S]*?<\/a>\s*<\/p>/gi,'');
     if(twiText(body).length<400)throw new Error('The Wandering Inn : texte indisponible ou trop court.');

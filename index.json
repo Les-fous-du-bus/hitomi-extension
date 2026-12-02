@@ -1,5 +1,5 @@
 {
-  "name": "Hitomi · Mangas Origines v6",
+  "name": "Hitomi · Xiaomi",
   "description": "Extensions officielles pour Hitomi Reader",
   "website": "https://github.com/Les-fous-du-bus/hitomi-extension",
   "extensions": [
@@ -17,6 +17,36 @@
       "obsolescenceRisk": "medium",
       "note": "v6 : distingue un sommaire vide d’un échec de chargement, conserve les sommaires valides jusqu’à 10 minutes dans la session et accepte les classes de lignes réordonnées. Conserve les URL des chapitres sous /oeuvre/.",
       "sha256": "5c27018ca38aecfcfa9138bbddf8772e67e180cca6a80fe75d77c9bf9d781f43"
+    },
+    {
+      "id": "novelfull",
+      "name": "NovelFull",
+      "lang": "en",
+      "space": "light_novel",
+      "version": 4,
+      "mature": true,
+      "cloudflare": true,
+      "jsUrl": "src/novel/novelfull.js",
+      "iconUrl": "https://novelfull.com/favicon.ico",
+      "status": "active",
+      "obsolescenceRisk": "medium",
+      "note": "v4 : charge les longs sommaires via le sélecteur public, vérifie leur taille et leurs extrémités, et conserve l’ordre de lecture des histoires bonus.",
+      "sha256": "cb84dad88980f8d6c8f72e04bd0f7f8936119d94fd263b989cccbdb3d7ca3075"
+    },
+    {
+      "id": "wandering_inn",
+      "name": "The Wandering Inn",
+      "lang": "en",
+      "space": "light_novel",
+      "version": 2,
+      "mature": false,
+      "cloudflare": false,
+      "jsUrl": "src/novel/wandering_inn.js",
+      "iconUrl": "https://wanderinginn.com/favicon.ico",
+      "status": "active",
+      "obsolescenceRisk": "medium",
+      "note": "v2 : distingue les chapitres réservés aux abonnés des erreurs de lecture d’une page publique, y compris dans les anciens volumes.",
+      "sha256": "1461e69fa5495d42f3d7cb90884a5431701088125de952e703ddf1dee995d498"
     }
   ]
 }
