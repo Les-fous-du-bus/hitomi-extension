@@ -7,7 +7,7 @@
  * Mature : false
  *
  * @author @khun — Extension Strategist
- * @version 5
+ * @version 6
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * v5 2026-08-10 — REECRITURE COMPLETE : le site a ete REFONDU.
@@ -324,38 +324,36 @@ function parseCardList(html) {
  *           <a class="ori-chl-corps" href="..."><span class="ori-chl-nom">Chapitre 200</span></a>
  *           <span class="ori-chl-meta">..<span class="ori-chl-date">21 Juin 2023</span></span>
  * Les lignes au-dela des 50 premieres portent la classe additionnelle "en-trop"
- * (masquees en CSS, revelees par "Voir plus") : le split ne teste donc que le
- * PREFIXE de classe, sinon on ne verrait que les 50 plus recentes.
+ * (masquées en CSS). Le séparateur reconnaît le nom de classe dans tout ordre.
  */
-function parseChapterRows(html) {
+function parseChapterRows(html, mangaUrl) {
   var chapters = [];
   if (!html) return chapters;
 
-  var parts = html.split('<div class="ori-chl-row');
+  var parts = html.split(/(<div\b[^>]*\sclass\s*=\s*["'](?:[^"']*\s)?ori-chl-row(?:\s[^"']*)?["'][^>]*>)/i);
   var seen = {};
-  for (var i = 1; i < parts.length; i++) {
-    var row = parts[i];
+  for (var i = 1; i < parts.length; i += 2) {
+    var row = parts[i] + parts[i + 1];
     var rowEnd = row.indexOf("</div>");
     if (rowEnd !== -1) row = row.substring(0, rowEnd);
 
-    var hrefMatch = row.match(hrefPattern("\\/oeuvre\\/[^\"]+\\/[^\"\\/]+\\/?"));
+    var hrefMatch = row.match(/\shref\s*=\s*["']((?:https?:\/\/(?:www\.)?mangas-origines\.fr)?\/oeuvre\/[^/"'?#]+\/[^/"'?#]+\/?(?:\?style=paged)?)["']/i);
     if (!hrefMatch) continue;
-    var chapUrl = normalizeChapterUrl(hrefMatch[1]);
-    var pagedIdx = chapUrl.indexOf("?style=paged");
-    if (pagedIdx !== -1) chapUrl = chapUrl.substring(0, pagedIdx);
+    var chapUrl = normalizeChapterUrl(hrefMatch[1]).replace(/\?style=paged$/, "");
+    if (chapUrl.indexOf(mangaUrl) !== 0) continue;
     if (seen[chapUrl]) continue;
     seen[chapUrl] = true;
 
     var name = "";
-    var nameMatch = row.match(/class="ori-chl-nom"[^>]*>([\s\S]*?)<\/span>/);
+    var nameMatch = row.match(/class=["']ori-chl-nom["'][^>]*>([\s\S]*?)<\/span>/);
     if (nameMatch) name = cleanText(nameMatch[1]);
     if (!name) {
-      var dataNom = row.match(/data-nom="([^"]*)"/);
-      if (dataNom) name = decodeHtml(dataNom[1]);
+      var dataNom = row.match(/\bdata-nom\s*=\s*(["'])(.*?)\1/i);
+      if (dataNom) name = decodeHtml(dataNom[2]);
     }
 
     var dateUpload = 0;
-    var dateMatch = row.match(/class="ori-chl-date"[^>]*>([\s\S]*?)<\/span>/);
+    var dateMatch = row.match(/class=["']ori-chl-date["'][^>]*>([\s\S]*?)<\/span>/);
     if (dateMatch) {
       var parsed = parseDateFr(cleanText(dateMatch[1]));
       if (parsed) dateUpload = parsed;
@@ -370,7 +368,7 @@ function parseChapterRows(html) {
     var number = chapters.length;
     var numMatch = name.match(/(\d+(?:\.\d+)?)/);
     var slugMatch = chapUrl.match(/chapitre-(\d+)(?:-(\d+))?/);
-    var ordreMatch = row.match(/data-ordre="(\d+(?:\.\d+)?)"/);
+    var ordreMatch = row.match(/\bdata-ordre\s*=\s*["'](\d+(?:\.\d+)?)["']/i);
     if (numMatch) {
       number = parseFloat(numMatch[1]);
     } else if (slugMatch) {
@@ -390,6 +388,15 @@ function parseChapterRows(html) {
   // Le site liste du plus recent au plus ancien ; l'app attend l'ordre croissant.
   chapters.reverse();
   return chapters;
+}
+
+function checkSourcePage(html) {
+  var head = html.slice(0, 16000);
+  if (/<title\b[^>]*>\s*(?:Just a moment|Attention Required)|<form\b[^>]*\bid=["']challenge-form["']/i.test(head)) {
+    throw new Error("Mangas Origines : vérification demandée par la source.");
+  }
+  var errorTitle = head.match(/<(?:h1|title)\b[^>]*>\s*((?:401|403|404|429|502|503|504)\b[^<]{0,80}|Bad Gateway|Service Unavailable|Gateway Timeout)\s*</i);
+  if (errorTitle) throw new Error("Mangas Origines : " + cleanText(errorTitle[1]));
 }
 
 class DefaultExtension extends MProvider {
@@ -518,12 +525,14 @@ class DefaultExtension extends MProvider {
     var mangaUrl = normalizeMangaUrl(url);
     try {
       var html = await fetchv2(mangaUrl, { headers: HEADERS });
+      checkSourcePage(html);
 
       var title = "";
       var titleMatch = html.match(/<h1[^>]*class="[^"]*ori-sr-title[^"]*"[^>]*>([\s\S]*?)<\/h1>/);
       if (!titleMatch) titleMatch = html.match(/class="post-title"[^>]*>[\s\S]*?<h1[^>]*>([\s\S]*?)<\/h1>/);
       if (!titleMatch) titleMatch = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
       if (titleMatch) title = cleanText(titleMatch[1]);
+      if (!title) throw new Error("Titre introuvable dans la fiche.");
 
       // Couverture : premiere <img> du bloc .ori-sr-cover, sinon og:image.
       var imageUrl = "";
@@ -579,7 +588,7 @@ class DefaultExtension extends MProvider {
       }
 
       return {
-        title: title || "Unknown",
+        title: title,
         url: mangaUrl,
         imageUrl: imageUrl,
         description: description,
@@ -589,7 +598,7 @@ class DefaultExtension extends MProvider {
         isMature: false
       };
     } catch (e) {
-      return { title: "Error", url: mangaUrl, imageUrl: "", description: "", status: "unknown", genres: [], authors: [], isMature: false };
+      throw new Error("Mangas Origines : fiche indisponible. " + e.message);
     }
   }
 
@@ -599,13 +608,18 @@ class DefaultExtension extends MProvider {
 
   async getChapterList(url) {
     var mangaUrl = normalizeMangaUrl(url);
-    if (!mangaUrl) return [];
-    var html = "";
+    if (!mangaUrl) throw new Error("Mangas Origines : adresse de fiche manquante.");
+    // Le sommaire sert à la fiche et au lecteur. Une même session peut revenir
+    // sur l'œuvre alors que le serveur ne répond déjà plus au POST.
+    if (!this._chapterLists) this._chapterLists = new Map();
+    var cached = this._chapterLists.get(mangaUrl);
+    if (cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.chapters;
+    this._chapterLists.delete(mangaUrl);
 
-    // Chemin normal : le theme charge sa liste par POST. En GET, la meme URL
-    // rend la page complete sans aucune ligne — le POST n'est pas optionnel.
+    var html;
+    var postError;
     try {
-      html = await fetchv2(mangaUrl.replace(/\/+$/, "") + "/ajax/chapters", {
+      html = await fetchv2(mangaUrl + "ajax/chapters", {
         method: "POST",
         headers: {
           "User-Agent": HEADERS["User-Agent"],
@@ -615,21 +629,32 @@ class DefaultExtension extends MProvider {
           "X-Requested-With": "XMLHttpRequest"
         }
       });
-    } catch (e) {
-      html = "";
+    } catch (error) {
+      if (/403|401|cloudflare|certificate/i.test(String(error))) throw error;
+      postError = error;
     }
-
-    // Repli : si le theme repasse un jour la liste en rendu serveur, elle sera
-    // dans la page de l'oeuvre avec exactement le meme balisage.
-    if (!html || html.indexOf("ori-chl-row") === -1) {
-      try {
-        html = await fetchv2(mangaUrl, { headers: HEADERS });
-      } catch (e2) {
-        return [];
-      }
+    function readList(document) {
+      checkSourcePage(document);
+      var list = parseChapterRows(document, mangaUrl);
+      if (list.length) return list;
+      // Seul un message explicite du sommaire confirme une œuvre vide.
+      if (/^\s*(?:<[^>]+>\s*)*Aucun chapitre(?: disponible| publié)?[.!]?\s*(?:<[^>]+>\s*)*$/i.test(document)) return [];
+      return null;
     }
-
-    return parseChapterRows(html);
+    var chapters = html ? readList(html) : null;
+    if (chapters === null) {
+      // Certaines fiches contiennent directement les lignes de chapitre.
+      chapters = readList(await fetchv2(mangaUrl, { headers: HEADERS }));
+    }
+    if (chapters === null) {
+      if (postError) throw postError;
+      throw new Error("Mangas Origines : le sommaire de cette œuvre n’a pas pu être chargé.");
+    }
+    if (chapters.length) {
+      if (this._chapterLists.size >= 4) this._chapterLists.delete(this._chapterLists.keys().next().value);
+      this._chapterLists.set(mangaUrl, { at: Date.now(), chapters: chapters });
+    }
+    return chapters;
   }
 
   // ───────────────────────────────────────────
@@ -647,6 +672,7 @@ class DefaultExtension extends MProvider {
         fullUrl = fullUrl + (fullUrl.indexOf("?") !== -1 ? "&" : "?") + "style=list";
       }
       var html = await fetchv2(fullUrl, { headers: HEADERS });
+      checkSourcePage(html);
 
       var pages = [];
       var seen = {};
@@ -677,9 +703,10 @@ class DefaultExtension extends MProvider {
         while ((rm = rawRe.exec(html)) !== null) push(rm[0]);
       }
 
+      if (!pages.length) throw new Error("Aucune image de lecture dans le chapitre.");
       return pages;
     } catch (e) {
-      return [];
+      throw new Error("Mangas Origines : pages indisponibles. " + e.message);
     }
   }
 
