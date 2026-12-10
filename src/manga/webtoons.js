@@ -118,22 +118,28 @@ class DefaultExtension extends MProvider {
         if (metaDesc) description = metaDesc[1];
       }
 
-      // Author: <div class="author"> inner text
-      var authorMatch = res.match(/<div class="author[^"]*"[^>]*>([\s\S]*?)<\/div>/);
+      var authorMatch = res.match(/<div class="author(?:_area)?(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/div>/);
       var authors = [];
       if (authorMatch) {
-        var authorText = stripTags(authorMatch[1]).replace(/\s+/g, " ").trim();
+        var authorText = decodeHtml(stripTags(authorMatch[1].replace(/<button\b[^>]*>[\s\S]*?<\/button>/gi, "")))
+          .replace(/\s+/g, " ").trim();
         if (authorText) authors.push(authorText);
       }
 
-      // Genre: meta keywords 2nd token (e.g. "Title, Romance, WEBTOON")
+      // The title in meta keywords can itself contain commas.
       var genres = [];
-      var kwMatch = res.match(/<meta name="keywords" content="([^"]+)"/);
-      if (kwMatch) {
-        var kws = kwMatch[1].split(",");
-        for (var k = 1; k < kws.length - 1; k++) {
-          var g = kws[k].trim();
-          if (g && g.toLowerCase() !== "webtoon") genres.push(g);
+      var genreMatch = res.match(/<h2 class="genre(?:\s[^"]*)?"[^>]*>([\s\S]*?)<\/h2>/i);
+      var genre = genreMatch ? decodeHtml(stripTags(genreMatch[1])).trim() : "";
+      if (genre) {
+        genres.push(genre);
+      } else {
+        var kwMatch = res.match(/<meta name="keywords" content="([^"]+)"/);
+        var keywords = kwMatch ? decodeHtml(kwMatch[1]) : "";
+        var titlePrefix = decodeHtml(title) + ",";
+        if (keywords.indexOf(titlePrefix) === 0) {
+          genres = keywords.slice(titlePrefix.length).split(",")
+            .map(function (value) { return value.trim(); })
+            .filter(function (value) { return value && value.toLowerCase() !== "webtoon"; });
         }
       }
 

@@ -53,3 +53,14 @@ test('catalogue and detail transport failures are propagated to Android', async(
   await assert.rejects(ext.getPopular(1),/network unavailable/);
   await assert.rejects(ext.getMangaDetail(work),/network unavailable/);
 });
+
+test('the detail uses the visible genre and leaves the author button out', async () => {
+  const html = `<meta name="keywords" content="Amour Doux, Coloc&#039; Chaud, Romance, WEBTOON"/>
+    <h2 class="genre g_romance">Romance</h2><h1>Amour Doux, Coloc' Chaud</h1>
+    <div class="author_area"><a href="/author">A &amp; B</a>
+    <button class="ico_info2">Info Auteur</button></div>`;
+  const {ext} = chargerExtension(file, {'page=1': html});
+  const result = await ext.getMangaDetail(work);
+  assert.deepEqual(normaliser(result.genres), ['Romance']);
+  assert.deepEqual(normaliser(result.authors), ['A & B']);
+});

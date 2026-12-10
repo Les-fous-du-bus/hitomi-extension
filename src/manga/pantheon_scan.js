@@ -5,9 +5,7 @@
  * Langue : fr
  * Cloudflare : NON
  * Mature : true (age gate present)
- * Note : Les chapitres sont charges via AJAX POST sur ce site.
- *         fetchv2 est GET-only, donc getChapterList peut ne pas fonctionner
- *         sauf si le bridge supporte POST ou si le site rend les chapitres inline.
+ * Les sommaires Madara sont servis par l’endpoint public AJAX en POST.
  *
  * @author @khun — Extension Strategist
  * @version 3.2.0
@@ -194,40 +192,22 @@ class DefaultExtension extends MProvider {
 
   async getChapterList(url) {
     try {
-      var fullUrl = url.startsWith("http") ? url : BASE_URL + url;
-      var res = await fetchv2(fullUrl, {});
-
-      var mangaId = "";
-      var idMatch = res.match(/class="?rating-post-id"?[^>]*value="?(\d+)"?/);
-      if (!idMatch) idMatch = res.match(/data-id="?(\d+)"?/);
-      if (idMatch) mangaId = idMatch[1];
-
-      var chapterHtml = "";
-
-      // Try ajax/chapter/ endpoint — Madara requires POST (GET returns empty/error).
-      if (!chapterHtml || chapterHtml.indexOf("wp-manga-chapter") === -1) {
-        try {
-          var trailingUrl = fullUrl.endsWith("/") ? fullUrl : fullUrl + "/";
-          var newRes = await fetchv2(trailingUrl + "ajax/chapters/", {
-            method: "POST",
-            headers: { "Referer": fullUrl, "X-Requested-With": "XMLHttpRequest" }
-          });
-          if (newRes && newRes.indexOf("wp-manga-chapter") !== -1) {
-            chapterHtml = newRes;
-          }
-        } catch (e) {
-          chapterHtml = res;
-        }
+      var workUrl = url.split(/[?#]/)[0];
+      var fullUrl = workUrl.startsWith("http") ? workUrl : BASE_URL + workUrl;
+      var trailingUrl = fullUrl.endsWith("/") ? fullUrl : fullUrl + "/";
+      var chapterPattern = /<li class="wp-manga-chapter[^"]*"[^>]*>[^]*?<\/li>/g;
+      var chapterHtml = await fetchv2(trailingUrl + "ajax/chapters/", {
+        method: "POST",
+        headers: { "Referer": fullUrl, "X-Requested-With": "XMLHttpRequest" }
+      }).catch(() => "");
+      var chapterMatches = chapterHtml.match(chapterPattern);
+      if (!chapterMatches) {
+        chapterHtml = await fetchv2(fullUrl, {});
+        chapterMatches = chapterHtml.match(chapterPattern);
       }
-
-      if (!chapterHtml || chapterHtml.indexOf("wp-manga-chapter") === -1) {
-        chapterHtml = res;
-      }
-
-      var chapters = [];
-      var chapterMatches = chapterHtml.match(/<li class="wp-manga-chapter[^"]*"[^>]*>[^]*?<\/li>/g);
       if (!chapterMatches) return [];
 
+      var chapters = [];
       var total = chapterMatches.length;
       for (var i = 0; i < chapterMatches.length; i++) {
         var ch = chapterMatches[i];
@@ -243,7 +223,7 @@ class DefaultExtension extends MProvider {
 
         var dateMatch = ch.match(/class="chapter-release-date"[^>]*>[^]*?<i[^>]*>([\s\S]*?)<\/i>/) ||
                         ch.match(/class="chapter-release-date"[^>]*>([\s\S]*?)<\/span>/);
-        var dateUpload = Date.now();
+        var dateUpload = 0;
         if (dateMatch) {
           var dateText = stripTags(dateMatch[1]).trim();
           var parsed = this._parseMadaraDate(dateText);
@@ -412,35 +392,34 @@ class DefaultExtension extends MProvider {
       if (!dateText) return null;
       dateText = dateText.trim().toLowerCase();
 
-      var numMatch = dateText.match(/(\d+)/);
-      if (!numMatch) return null;
-      var num = parseInt(numMatch[1]);
-      var now = Date.now();
+      var frMonths = {
+        "janvier": 0, "février": 1, "fevrier": 1, "mars": 2, "avril": 3,
+        "mai": 4, "juin": 5, "juillet": 6, "août": 7, "aout": 7,
+        "septembre": 8, "octobre": 9, "novembre": 10, "décembre": 11, "decembre": 11
+      };
+      var frMatch = dateText.match(/^(\d{1,2})\s+([a-zà-ÿ]+)\s+(\d{4})$/);
+      if (frMatch && Object.prototype.hasOwnProperty.call(frMonths, frMatch[2])) {
+        var day = Number(frMatch[1]);
+        var date = new Date(Number(frMatch[3]), frMonths[frMatch[2]], day);
+        return date.getDate() === day ? date.getTime() : null;
+      }
 
-      if (/second|seconde/.test(dateText)) return now - num * 1000;
-      if (/minute|min/.test(dateText)) return now - num * 60000;
-      if (/hour|heure/.test(dateText)) return now - num * 3600000;
-      if (/day|jour/.test(dateText)) return now - num * 86400000;
-      if (/week|semaine/.test(dateText)) return now - num * 604800000;
-      if (/month|mois/.test(dateText)) return now - num * 2592000000;
-      if (/year|an/.test(dateText)) return now - num * 31536000000;
+      var relative = dateText.match(/^(?:il y a\s+)?(\d+)\s+([a-z]+)(?:\s+ago)?$/);
+      if (relative) {
+        var unit = relative[2];
+        var now = Date.now();
+        var count = Number(relative[1]);
+        if (/^(?:seconds?|secondes?)$/.test(unit)) return now - count * 1000;
+        if (/^(?:minutes?|min)$/.test(unit)) return now - count * 60000;
+        if (/^(?:hours?|heures?)$/.test(unit)) return now - count * 3600000;
+        if (/^(?:days?|jours?)$/.test(unit)) return now - count * 86400000;
+        if (/^(?:weeks?|semaines?)$/.test(unit)) return now - count * 604800000;
+        if (/^(?:months?|mois)$/.test(unit)) return now - count * 2592000000;
+        if (/^(?:years?|ans?)$/.test(unit)) return now - count * 31536000000;
+      }
 
       var d = new Date(dateText);
       if (!isNaN(d.getTime())) return d.getTime();
-
-      // French date format: "1 janvier 2024"
-      var frMonths = {
-        "janvier": 0, "f\u00e9vrier": 1, "fevrier": 1, "mars": 2, "avril": 3,
-        "mai": 4, "juin": 5, "juillet": 6, "ao\u00fbt": 7, "aout": 7,
-        "septembre": 8, "octobre": 9, "novembre": 10, "d\u00e9cembre": 11, "decembre": 11
-      };
-      var frMatch = dateText.match(/(\d+)\s+(\w+)\s+(\d{4})/);
-      if (frMatch) {
-        var month = frMonths[frMatch[2]];
-        if (month !== undefined) {
-          return new Date(parseInt(frMatch[3]), month, parseInt(frMatch[1])).getTime();
-        }
-      }
 
       return null;
     } catch (e) {

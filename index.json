@@ -604,15 +604,15 @@
             "name": "PantheonScan",
             "lang": "fr",
             "space": "manga",
-            "version": 2.1,
+            "version": 3,
             "mature": true,
             "cloudflare": false,
             "jsUrl": "src/manga/pantheon_scan.js",
             "iconUrl": "https://pantheon-scan.com/favicon.ico",
             "status": "active",
             "obsolescenceRisk": "medium",
-            "note": "v2.1: scheme validation + ReDoS pre-slicing. imageUrl/chapUrl reject non-http(s) schemes. getMangaDetail anchors each dotAll pattern to a 3-10KB window to prevent backtracking on 300KB+ Madara pages.",
-            "sha256": "f0d54297e532000c3c3a21954779f75ef94d455837caa0d1d3d01c37e90de049"
+            "note": "v3 : le sommaire demande directement les chapitres au site. La fiche HTML sert de repli. Les dates françaises du site sont interprétées et une date absente reste vide.",
+            "sha256": "3f9a8d8efc178216093461f96e78133fa8bf4a12f238c9c5e2a62e4a5b953850"
         },
         {
             "id": "roliascan",
@@ -709,15 +709,15 @@
             "name": "Webtoons",
             "lang": "multi",
             "space": "manga",
-            "version": 5,
+            "version": 6,
             "mature": false,
             "cloudflare": false,
             "jsUrl": "src/manga/webtoons.js",
             "iconUrl": "https://upload.wikimedia.org/wikipedia/commons/0/09/Naver_Line_Webtoon_logo.png",
             "status": "active",
             "obsolescenceRisk": "medium",
-            "note": "v5 (2026-11-02) : Pagination complète du sommaire, recherche dans la langue choisie et extraction des images corrigées. Vérification Android : 48 chapitres contre 9 avant correction sur School Bus Graveyard, 30 images téléchargées et décodées.",
-            "sha256": "59e8d5a82dbfeedf630cad26b61b13a4e98026c1e71e2cd4ae6c98fdc548d543"
+            "note": "v6 : le vrai genre de la fiche sert au classement, y compris si le titre contient une virgule. Le nom de l’auteur exclut le texte du bouton d’information.",
+            "sha256": "b48b7f36f6d0e2831f2e50539023784cf31614076bd13ff96cb4cf50407e67e5"
         },
         {
             "id": "weebcentral",
