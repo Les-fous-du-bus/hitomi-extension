@@ -7,7 +7,7 @@
  * Mature : false
  *
  * @author @khun -- Extension Strategist
- * @version 3.0.0
+ * @version 4.0.0
  *
  * Fix v3.0.0 (2026-05-15):
  *  - getLatestUpdates: homepage __NEXT_DATA__ pageProps changed structure.
@@ -327,7 +327,7 @@ class DefaultExtension extends MProvider {
       // Images are direct <img> tags with src from CDN
       // Pattern: src="https://cdn.flamecomics.xyz/uploads/images/series/{id}/{token}/{filename}"
       // Exclude assets (read_on_flame, cover)
-      var imgMatches = res.match(/src="(https:\/\/cdn\.flamecomics\.xyz\/uploads\/images\/series\/\d+\/[^"]+\.(jpg|png|webp)(?:\?[^"]*)?)"/gs);
+      var imgMatches = res.match(/src="(https:\/\/cdn\.flamecomics\.xyz\/uploads\/images\/series\/\d+\/[^"]+\.(jpg|png|webp)(?:\?[^"]*)?)"/gis);
       if (!imgMatches) return [];
 
       var result = [];

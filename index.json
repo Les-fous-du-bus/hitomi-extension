@@ -77,6 +77,36 @@
       "obsolescenceRisk": "high",
       "sha256": "eaacded415e46d6a9c4984b165c9673f321a2d54ebf5388c3a4979a1c53533fc",
       "note": "Catalogue Madara, sommaires chargés par POST, numéros et planches du lecteur."
+    },
+    {
+      "id": "flamecomics",
+      "name": "Flame Comics",
+      "lang": "en",
+      "space": "manga",
+      "version": 4,
+      "mature": false,
+      "cloudflare": false,
+      "jsUrl": "src/manga/flamecomics.js",
+      "iconUrl": "https://flamecomics.xyz/favicon.ico",
+      "status": "active",
+      "obsolescenceRisk": "medium",
+      "note": "v4 : reconnaît les extensions de fichiers image en majuscules dans le lecteur. Le prologue conserve son numéro 0.",
+      "sha256": "65f7562084343cce6e43485d0995e2e0a80b8a1993f7e174c4e0cc75c5299f2f"
+    },
+    {
+      "id": "roliascan",
+      "name": "RoliaScan",
+      "lang": "en",
+      "space": "manga",
+      "version": 3,
+      "mature": false,
+      "cloudflare": false,
+      "jsUrl": "src/manga/roliascan.js",
+      "iconUrl": "https://www.google.com/s2/favicons?domain=roliascan.com&sz=64",
+      "status": "active",
+      "obsolescenceRisk": "medium",
+      "note": "v3 : affiche le numéro du chapitre lorsque le titre renvoyé est vide. Conserve les URL des chapitres et le chargement HTTPS des images.",
+      "sha256": "74020c505094fd5d21058b7cdd8e24a7328998265db00fe6b8ffa5d68e0b3830"
     }
   ]
 }

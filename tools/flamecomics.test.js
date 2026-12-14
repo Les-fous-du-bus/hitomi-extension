@@ -7,3 +7,13 @@ test('a chapter numbered zero remains the prologue instead of becoming the last 
  const result=await ext.getChapterList('https://flamecomics.xyz/series/2');
  assert.deepEqual(normaliser(result.map(x=>x.number)),[2,1,0]);assert.equal(result[2].title,'Chapter 0 - Prologue');
 });
+test('the reader includes uppercase image extensions, preserving order and deduplicating pages', async () => {
+  const base = 'https://cdn.flamecomics.xyz/uploads/images/series/138/fixture';
+  const first = base + '/STA39 - 00.JPG?123';
+  const second = base + '/STA39 - 01.jpg?123';
+  const {ext} = chargerExtension(file, {
+    '/series/138/fixture': `<img src="${first}"><img src="https://cdn.flamecomics.xyz/assets/read/banner.webp"><img src="${first}"><img src="${second}">`,
+  });
+  const result = await ext.getPageList('https://flamecomics.xyz/series/138/fixture');
+  assert.deepEqual(normaliser(result.map(page => [page.index, page.imageUrl])), [[0, first], [1, second]]);
+});

@@ -31,7 +31,7 @@
  *   - chapter-content endpoint has no auth = may be rate-limited in future
  *
  * @author @khun -- Extension Strategist
- * @version 2
+ * @version 3
  */
 
 var BASE_URL = "https://roliascan.com";
@@ -341,7 +341,8 @@ class DefaultExtension extends MProvider {
     for (var i = 0; i < rawCh.length; i++) {
       var ch = rawCh[i];
       var chapNum = parseFloat(ch.chapter) || 0;
-      var chapTitle = (ch.title && ch.title !== 'N/A') ? ch.title : 'Chapter ' + ch.chapter;
+      var sourceTitle = typeof ch.title === 'string' ? ch.title.trim() : '';
+      var chapTitle = (sourceTitle && sourceTitle !== 'N/A') ? sourceTitle : 'Chapter ' + ch.chapter;
       chapters.push({
         title: chapTitle,
         url: ch.url,
