@@ -8,15 +8,15 @@
       "name": "Mangas Origines",
       "lang": "fr",
       "space": "manga",
-      "version": 6,
+      "version": 7,
       "mature": false,
-      "cloudflare": true,
+      "cloudflare": false,
       "jsUrl": "src/manga/mangas_origines.js",
-      "iconUrl": "https://mangas-origines.fr/favicon.ico",
+      "iconUrl": "https://mangaskai.com/favicon.ico",
       "status": "active",
       "obsolescenceRisk": "medium",
-      "note": "v6 : distingue un sommaire vide d’un échec de chargement, conserve les sommaires valides jusqu’à 10 minutes dans la session et accepte les classes de lignes réordonnées. Conserve les URL des chapitres sous /oeuvre/.",
-      "sha256": "5c27018ca38aecfcfa9138bbddf8772e67e180cca6a80fe75d77c9bf9d781f43"
+      "note": "v7 : utilise le catalogue public de Mangas Kaï, conserve les URL historiques des œuvres et chapitres pour retrouver favoris et téléchargements.",
+      "sha256": "72fcb6646e87220b98ebe4566c4eb1e9a07fb481cb7028b59e8174cd3c85b4a7"
     },
     {
       "id": "novelfull",
